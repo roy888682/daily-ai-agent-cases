@@ -13,6 +13,10 @@ on:
         description: '메일을 보내지 않고 점검만 하기'
         type: boolean
         default: true
+      report:
+        description: '한 번만 따로 보낼 파일 (비워 두면 매일 보고서)'
+        type: string
+        default: ''
 
 permissions:
   contents: write   # data/last-run.txt (오늘 발송 여부) 커밋용
@@ -30,6 +34,7 @@ jobs:
       MAIL_TO: ${{ secrets.MAIL_TO }}
       GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
       DRY_RUN: ${{ inputs.dry_run }}
+      EXTRA_REPORT: ${{ inputs.report }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -63,7 +68,7 @@ jobs:
         if: steps.gate.outputs.go == 'true'
         run: |
           pip install -q -r requirements.txt
-          python scripts/send_report.py --dry-run
+          python scripts/send_report.py --dry-run "--report=$EXTRA_REPORT"
 
       - name: 오늘 발송 기록 남기기 (중복 발송 방지)
         if: steps.gate.outputs.go == 'true' && github.event_name == 'schedule'
@@ -78,4 +83,4 @@ jobs:
 
       - name: 메일 발송
         if: steps.gate.outputs.go == 'true' && env.DRY_RUN != 'true'
-        run: python scripts/send_report.py
+        run: python scripts/send_report.py "--report=$EXTRA_REPORT"

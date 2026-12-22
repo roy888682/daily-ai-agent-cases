@@ -123,6 +123,18 @@ def check_report(text: str) -> list:
     return problems
 
 
+def load_extra(name: str) -> tuple:
+    """매일 보고서와 별개로 한 번만 보낼 reports/ 안의 파일을 읽고 (본문, 제목)을 돌려줍니다."""
+    path = (ROOT / name).resolve()
+    if path.parent != REPORT.parent or path.suffix != ".md" or not path.is_file():
+        sys.exit(f"::error::reports/ 안의 .md 파일이 아닙니다: {name}")
+    text = path.read_text(encoding="utf-8")
+    titles = re.findall(r"^# (.+)$", text, flags=re.M)
+    if len(titles) != 1 or not text.startswith("# "):
+        sys.exit("::error::H1 제목이 맨 앞에 하나만 있어야 합니다")
+    return text, f"[AI 에이전트 실용 사례] {titles[0].strip()}"
+
+
 def render_html(text: str) -> str:
     body = markdown.markdown(text, extensions=["tables", "sane_lists"])
     return (f'<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><style>{STYLE}</style></head>'
@@ -161,16 +173,20 @@ def send(subject: str, text: str, html: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--report", default="", help="매일 보고서 대신 한 번만 보낼 파일 (예: reports/2026-12-22-erp.md)")
     args = parser.parse_args()
 
-    text = REPORT.read_text(encoding="utf-8")
-    problems = check_report(text)
-    if problems:
-        sys.exit("::error::보고서 점검 실패: " + " / ".join(problems))
+    if args.report:
+        text, subject = load_extra(args.report)
+    else:
+        text = REPORT.read_text(encoding="utf-8")
+        problems = check_report(text)
+        if problems:
+            sys.exit("::error::보고서 점검 실패: " + " / ".join(problems))
+        subject = make_subject(text, datetime.now(KST).date())
     print("보고서 점검 통과")
 
     html = render_html(text)
-    subject = make_subject(text, datetime.now(KST).date())
     if args.dry_run:
         out = ROOT / "out" / "email.html"
         out.parent.mkdir(exist_ok=True)
