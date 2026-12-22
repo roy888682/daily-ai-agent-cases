@@ -56,9 +56,12 @@ def main() -> None:
     used = []
     if USED.exists():
         with USED.open(encoding="utf-8", newline="") as f:
-            used = [r for r in csv.DictReader(f) if r["date"] != today]
-    seen = {post_id(r["url"]): r for r in used}
+            used = list(csv.DictReader(f))
     posts = cited_posts(text)
+    # 같은 날 다시 실행하면 오늘 기록과는 비교하지 않되, 먼저 소개한 글도 기록에 남겨 둡니다.
+    seen = {post_id(r["url"]): r for r in used if r["date"] != today}
+    new_ids = {post_id(p["url"]) for p in posts}
+    used = [r for r in used if r["date"] != today or post_id(r["url"]) not in new_ids]
     repeated = [f"{p['case']}: {seen[post_id(p['url'])]['date']}에 이미 소개한 글 {p['url']}"
                 for p in posts if post_id(p["url"]) in seen]
     if repeated:
