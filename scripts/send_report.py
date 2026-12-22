@@ -12,7 +12,7 @@ import smtplib
 import ssl
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 from pathlib import Path
@@ -31,6 +31,8 @@ PLATFORM_URLS = {
     "X.com": "https://x.com/",
     "Threads": "https://www.threads.com/@",
 }
+# Reddit은 자동 접근이 막혀 있어 확인 가능한 사례가 없는 날이 있습니다. 그런 날은 이 문장을 적어야 통과합니다.
+NO_REDDIT = "Reddit에서는 오늘 확인할 수 있는 새 사례를 찾지 못했습니다."
 
 STYLE = """
 body{margin:0;padding:0;background:#f4f5f7}
@@ -57,11 +59,25 @@ def plain(text: str) -> str:
     return re.sub(r"\s+", " ", text.replace("**", "")).strip()
 
 
+def report_date(text: str):
+    """'조사 기준: 2026년 12월 22일' 에서 날짜를 읽습니다. 없으면 None."""
+    found = re.search(r"\*\*조사 기준:\*\* (\d{4})년 (\d{1,2})월 (\d{1,2})일", text)
+    return date(*map(int, found.groups())) if found else None
+
+
+def make_subject(text: str, today: date) -> str:
+    subject = f"[AI 에이전트 실용 사례] {today:%Y-%m-%d}"
+    written = report_date(text)
+    return subject if written == today else f"{subject} (새 조사 없음, {written:%m-%d} 보고서)"
+
+
 def check_report(text: str) -> list:
     """요청하신 형식 조건을 확인하고, 어긋난 항목을 돌려줍니다."""
     problems = []
     if len(re.findall(r"^# ", text, flags=re.M)) != 1 or not text.startswith("# "):
         problems.append("H1 제목이 맨 앞에 하나만 있어야 합니다")
+    if report_date(text) is None:
+        problems.append("'**조사 기준:** YYYY년 M월 D일' 날짜가 없습니다")
 
     sections = split_by(text, "##")
     if list(sections) != SECTIONS:
@@ -79,7 +95,7 @@ def check_report(text: str) -> list:
     if [r[0] for r in rows] != list(cases):
         problems.append("비교표의 행과 상세 분석의 사례가 일치하지 않습니다")
     for platform in PLATFORM_URLS:
-        if platform not in [r[1] for r in rows]:
+        if platform not in [r[1] for r in rows] and not (platform == "Reddit" and NO_REDDIT in text):
             problems.append(f"{platform} 사례가 없습니다")
     if "github.com" in text.lower():
         problems.append("GitHub 저장소 링크가 들어 있습니다")
@@ -154,7 +170,7 @@ def main() -> None:
     print("보고서 점검 통과")
 
     html = render_html(text)
-    subject = f"[AI 에이전트 실용 사례] {datetime.now(KST):%Y-%m-%d}"
+    subject = make_subject(text, datetime.now(KST).date())
     if args.dry_run:
         out = ROOT / "out" / "email.html"
         out.parent.mkdir(exist_ok=True)

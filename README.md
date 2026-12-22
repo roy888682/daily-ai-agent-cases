@@ -29,9 +29,15 @@ GitHub의 예약 실행은 몇 시간씩 늦어질 수 있습니다. 그래서 �
 
 ## 보고서 바꾸기
 
-`reports/latest.md`를 고치면 다음 메일부터 반영됩니다. 이 저장소가 새 사례를 스스로 조사하지는 않습니다. 형식(사례 5~7개, 6개 열 비교표, 사례별 4개 항목, 추천 100~150자)이 어긋나면 메일을 보내지 않고 실행이 실패합니다.
+매일 오전 10시(한국 시간)에 Claude 데스크톱 앱의 예약 작업 `daily-ai-agent-cases`가 새 사례를 조사해 `reports/latest.md`를 바꿉니다. 이 작업은 PC에서 Claude 앱과 크롬이 켜져 있어야 실행됩니다. 새 조사가 없던 날에는 마지막 보고서를 보내고 메일 제목에 "새 조사 없음"을 표시합니다.
+
+- `data/used-cases.csv`: 이미 소개한 게시물 목록입니다. 같은 글을 다시 소개하지 않도록 검사합니다.
+- 형식(사례 5~7개, 6개 열 비교표, 사례별 4개 항목, 추천 100~150자)이 어긋나면 메일을 보내지 않고 실행이 실패합니다.
+- Reddit은 자동 접근이 막혀 있습니다. 확인할 수 있는 사례가 없는 날에는 보고서에 그 사실을 적습니다.
+- 지난 보고서는 `reports/latest.md`의 **History**에서 볼 수 있습니다.
 
 ```powershell
 pip install -r requirements.txt
-python scripts/send_report.py --dry-run
+python scripts/send_report.py --dry-run   # 형식 점검과 메일 미리보기
+python scripts/record_cases.py            # 날짜와 중복 점검
 ```
