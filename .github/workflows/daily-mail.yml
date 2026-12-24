@@ -8,7 +8,9 @@ name: Daily AI agent cases mail
 on:
   schedule:
     - cron: '17 * * * *'
-  push:   # data/run-now.txt 에 '조사' 또는 '발송'이라고 적어 올리면 바로 실행합니다
+  # data/run-now.txt 에 '조사' 또는 '발송'이라고 적어 올리면 바로 실행합니다.
+  # '조사 시험'이라고 적으면 매일 보고서는 그대로 두고 결과를 reports/test.md 에만 남깁니다.
+  push:
     branches: [main]
     paths: [data/run-now.txt]
   workflow_dispatch:
@@ -58,6 +60,7 @@ jobs:
           today=$(date +%F)
           research=false
           mail=false
+          test=false
 
           if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
             if [ "$(cat data/last-run.txt 2>/dev/null)" = "$today" ]; then
@@ -75,6 +78,7 @@ jobs:
           elif [ "$GITHUB_EVENT_NAME" = "push" ]; then
             grep -q '조사' data/run-now.txt && research=true
             grep -q '발송' data/run-now.txt && mail=true
+            grep -q '시험' data/run-now.txt && test=true
           else
             mail=true
             research=$ASK_RESEARCH
@@ -91,6 +95,7 @@ jobs:
           echo "조사: $research, 메일: $mail"
           echo "research=$research" >> "$GITHUB_OUTPUT"
           echo "mail=$mail" >> "$GITHUB_OUTPUT"
+          echo "test=$test" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-python@v7
         if: steps.gate.outputs.research == 'true' || steps.gate.outputs.mail == 'true'
@@ -117,15 +122,20 @@ jobs:
         if: steps.gate.outputs.research == 'true'
         env:
           RESULT: ${{ steps.research.outcome }}
+          TEST: ${{ steps.gate.outputs.test }}
           GH_TOKEN: ${{ github.token }}
         run: |
           export TZ=Asia/Seoul
           if [ "$RESULT" != "success" ]; then
             echo "::warning::새 조사를 마치지 못해 지난 보고서를 그대로 둡니다."
             git checkout -- reports data/used-cases.csv
+          elif [ "$TEST" = "true" ]; then
+            RESULT="시험 $RESULT"
+            mv reports/latest.md reports/test.md
+            git checkout -- reports/latest.md data/used-cases.csv
           fi
           echo "$(date +'%F %H:%M') $RESULT $(cat out/reason.txt 2>/dev/null)" >> data/research-log.txt
-          git add reports/latest.md data/used-cases.csv data/research-log.txt
+          git add reports data/used-cases.csv data/research-log.txt
           git commit -m "report: $(date +%F) ($RESULT)"
           git -c credential.helper='!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' push "$PUSH_URL" HEAD:main
 
