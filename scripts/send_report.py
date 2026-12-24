@@ -30,10 +30,11 @@ PLATFORM_URLS = {
     "Reddit": "https://www.reddit.com/r/",
     "X.com": "https://x.com/",
     "Threads": "https://www.threads.com/@",
+    "기사·블로그": "https://",   # 맨 뒤에 둡니다. 위의 세 곳이 아닌 모든 주소입니다
 }
-# Reddit과 Threads는 자동 접근이 제한되어 확인 가능한 사례가 없는 날이 있습니다. 그런 날은 이 문장을 적어야 통과합니다.
-NO_REDDIT = "Reddit에서는 오늘 확인할 수 있는 새 사례를 찾지 못했습니다."
-NO_THREADS = "Threads에서는 오늘 확인할 수 있는 새 사례를 찾지 못했습니다."
+SOCIAL = ["Reddit", "X.com", "Threads"]
+# 이 세 곳은 확인 가능한 사례가 없는 날이 있습니다. 그런 날은 플랫폼마다 이 문장을 적어야 통과합니다.
+NO_CASE = "{}에서는 오늘 확인할 수 있는 새 사례를 찾지 못했습니다."
 
 STYLE = """
 body{margin:0;padding:0;background:#f4f5f7}
@@ -95,9 +96,8 @@ def check_report(text: str) -> list:
         problems.append("비교표가 지정한 6개 열이 아닙니다")
     if [r[0] for r in rows] != list(cases):
         problems.append("비교표의 행과 상세 분석의 사례가 일치하지 않습니다")
-    excuses = {"Reddit": NO_REDDIT, "Threads": NO_THREADS}
-    for platform in PLATFORM_URLS:
-        if platform not in [r[1] for r in rows] and not (platform in excuses and excuses[platform] in text):
+    for platform in SOCIAL:
+        if platform not in [r[1] for r in rows] and NO_CASE.format(platform) not in text:
             problems.append(f"{platform} 사례가 없습니다")
     if "github.com" in text.lower():
         problems.append("GitHub 저장소 링크가 들어 있습니다")
