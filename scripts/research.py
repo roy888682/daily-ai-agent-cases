@@ -7,6 +7,7 @@
 - 주소, 작성자, 게시일은 AI가 아니라 이 코드가 적습니다.
 - X와 Threads 글은 공식 임베드 주소로, 기사와 블로그는 원문 주소를 열어 실제로 있는지 확인합니다.
 - AI가 쓴 설명에 근거 자료에 없는 숫자가 있으면 다시 쓰게 하고, 계속 나오면 그 사례를 버립니다.
+- 다른 호출로 사실을 확인해 근거 없는 문장은 지웁니다. 지우고 남은 설명이 너무 짧으면 다시 쓰게 합니다.
 실패하면 지난 보고서를 그대로 두고, 이유를 out/reason.txt 에 남깁니다.
 """
 
@@ -166,6 +167,8 @@ def call(model: str, body: dict) -> dict:
 def ask(prompt: str, data: dict, schema: dict) -> dict:
     """정해진 형식(JSON)으로 답을 받습니다. 막힌 모델은 1분 쉬게 하고 다음 모델로 넘어갑니다."""
     for _ in range(9):
+        if time.monotonic() - STARTED > TIME_LIMIT:
+            raise Stop(f"조사가 {TIME_LIMIT // 60}분을 넘었습니다.")
         model = min(WRITERS, key=lambda m: max(resting.get(m, 0) - time.monotonic(), 0))
         time.sleep(max(resting.get(model, 0) - time.monotonic(), 0))
         config = {"responseMimeType": "application/json", "responseJsonSchema": schema, "maxOutputTokens": 16384}
@@ -375,15 +378,39 @@ def problems_in(case: dict, evidence: str) -> list:
         problems.append("who에 이름을 썼다. 직업이나 처지를 한국어로 쓰거나 비워 둔다")
     if not 3 <= len(case["steps"]) <= 5:
         problems.append("steps는 4~5개여야 한다")
-    if sum('"' in s or "“" in s for s in case["steps"]) < 2:
-        problems.append("붙여 넣을 요청 문장이 두 단계 이상에 있어야 한다")
-    if min(len(case["how"]), len(case["use"])) < 150:
+    if not any('"' in s or "“" in s for s in case["steps"]):
+        problems.append("붙여 넣을 요청 문장이 큰따옴표로 들어 있어야 한다")
+    if min(len(case["how"]), len(case["use"])) < 120:
         problems.append("how와 use가 너무 짧다. 각각 5~7문장으로 쓴다")
     if re.search(r"https?://|www\.|github|[*#|<>]", json.dumps(case, ensure_ascii=False), re.I):
         problems.append("인터넷 주소나 별표, 샵, 세로줄, 꺾쇠 기호를 썼다")
     if not case["name"].strip() or len(case["name"]) > 30:
         problems.append("name은 20자 이내여야 한다")
     return problems
+
+
+def polite(text: str) -> str:
+    """'~했다.'로 끝나는 문장을 '~했습니다.'로 바꿉니다."""
+    def fix(found: re.Match) -> str:
+        code = ord(found[1]) - ord("가")
+        batchim = code % 28
+        if batchim in (0, 4):   # 크다 → 큽니다, 한다 → 합니다
+            return chr(ord("가") + code - batchim + 17) + "니다."
+        return found[1] + "습니다."
+    return re.sub(r"((?!니)[가-힣])다\.", fix, re.sub(r"는다\.", "습니다.", text))
+
+
+def prune(case: dict, wrong: list) -> bool:
+    """근거 없는 문장을 지웁니다. 지우고도 설명이 충분하면 True."""
+    def bad(sentence: str) -> bool:
+        core = sentence.strip(" .\"")
+        return any(w in core or core in w for w in wrong)
+
+    if any(w in case["who"] for w in wrong):
+        case["who"] = ""
+    for key in ("note", "summary", "how", "use"):
+        case[key] = " ".join(s for s in re.split(r"(?<=[.!?]) +", case[key]) if s and not bad(s))
+    return bool(case["summary"]) and min(len(case["how"]), len(case["use"])) >= 100 and not bad(case["effect"])
 
 
 def write(row: dict) -> dict:
@@ -399,6 +426,8 @@ def write(row: dict) -> dict:
         case = ask(WRITE, {"platform": row["platform"], "evidence": row["evidence"], "problems": problems}, WRITE_SCHEMA)
         case = {k: [plain(s) for s in v] if isinstance(v, list) else plain(v) for k, v in case.items()}
         case["steps"] = [re.sub(r"^\d+[.)] *", "", s) for s in case["steps"]]
+        case["steps"] = [re.sub(r"['‘「]([^'’」]{15,})['’」]", r'"\1"', s) if '"' not in s else s for s in case["steps"]]
+        case.update({k: polite(case[k]) for k in ("note", "summary", "how", "use")})
         if re.search(r"evidence|않|없|아닙", case["note"]):   # "팔고 있지 않습니다" 같은 말은 싣지 않습니다
             case["note"] = ""
         if row["platform"] == ARTICLE:   # 기사의 주인공은 글쓴이가 아닐 수 있습니다
@@ -406,14 +435,16 @@ def write(row: dict) -> dict:
                 case.update({k: case[k].replace(old, new) for k in ("note", "summary", "how", "use")})
         problems = problems_in(case, row["evidence"])
         if not problems:
-            story = " ".join(case[k] for k in ("who", "effect", "note", "summary", "how", "use"))
+            story = "\n".join(case[k] for k in ("who", "effect", "note", "summary", "how", "use"))
             verdict = ask(CHECK, {"evidence": row["evidence"], "text": story, "who": case["who"]}, CHECK_SCHEMA)
             names = [n for n in verdict["names"] if len(n) > 1 and n in story and n not in case["tools"]]
             if any(n in case["who"] for n in names):
                 case["who"] = ""
             # 본문에 실제로 있는 문장을 짚은 지적만 받아들입니다
-            quoted = [(plain(w["sentence"]).strip(" .\""), w["reason"]) for w in verdict["wrong"]]
-            problems = [f"{sentence}: {reason}" for sentence, reason in quoted if sentence and sentence in story][:8]
+            wrong = {plain(w["sentence"]).strip(" .\""): w["reason"] for w in verdict["wrong"]}
+            wrong = {sentence: reason for sentence, reason in wrong.items() if len(sentence) > 5 and sentence in story}
+            if wrong and not prune(case, list(wrong)):
+                problems = [f"{sentence}: {reason}" for sentence, reason in wrong.items()][:8]
             if turn < 2 and any(n in case[k] for n in names for k in ("note", "summary", "how", "use")):
                 problems.append(f"사람 이름을 썼다: {', '.join(names)}. 직업이나 처지로 바꿔 부른다")
         if not problems:
