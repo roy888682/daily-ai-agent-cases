@@ -327,11 +327,14 @@ WRITE = """너는 개발자가 아닌 한국 독자에게 AI 에이전트 활용
 
 CHECK = """너는 사실 확인 담당자다. evidence는 원문이고 text는 그것을 한국어로 설명한 글이다.
 text에서 원문의 사건(작성자가 어떤 사람인지, 무엇을 했는지, 어떤 순서와 도구로 했는지, 어떤 결과가 나왔는지)을 말하면서 evidence에 근거가 없거나
-evidence와 다른 문장을 모두 찾아 wrong에 "문장: 이유"로 적는다. 뜻이 통하지 않는 어색한 문장과 작성자의 실명(한글로 옮긴 이름 포함)도 적는다.
-응용 제안, 일반적인 주의 사항, 용어 풀이, "글에 나오지 않습니다"라는 말은 문제 삼지 않는다. 문제가 없으면 빈 목록을 돌려준다."""
+evidence와 다른 문장만 wrong에 적는다. 뜻이 통하지 않는 문장도 적는다. 맞는 문장은 적지 않는다.
+sentence에는 text의 문장을 한 글자도 바꾸지 않고 그대로 옮기고, reason에는 무엇이 틀렸는지 쓴다.
+응용 제안, 일반적인 주의 사항, 용어 풀이, "글에 나오지 않습니다"라는 말은 문제 삼지 않는다. 문제가 없으면 빈 목록을 돌려준다.
+who_is_name: who가 직업이나 처지가 아니라 사람 이름이면 true, 아니면 false."""
 
 TEXT = {"type": "string"}
-CHECK_SCHEMA = {"type": "object", "properties": {"wrong": {"type": "array", "items": TEXT}}, "required": ["wrong"]}
+CHECK_SCHEMA = {"type": "object", "required": ["wrong", "who_is_name"], "properties": {"who_is_name": {"type": "boolean"}, "wrong": {
+    "type": "array", "items": {"type": "object", "properties": {"sentence": TEXT, "reason": TEXT}, "required": ["sentence", "reason"]}}}}
 FIELDS = ["가계", "육아", "학업", "가게 운영", "마케팅", "회계", "여행", "건강", "문서 업무", "쇼핑", "약속 예약", "기타"]
 PICK_SCHEMA = {"type": "object", "required": ["picks"], "properties": {"picks": {"type": "array", "items": {
     "type": "object", "properties": {"id": {"type": "integer"}, "field": {"type": "string", "enum": FIELDS}}, "required": ["id", "field"]}}}}
@@ -396,10 +399,16 @@ def write(row: dict) -> dict:
         problems = problems_in(case, row["evidence"])
         if not problems:
             story = " ".join(case[k] for k in ("who", "effect", "note", "summary", "how", "use"))
-            problems = ask(CHECK, {"evidence": row["evidence"], "text": story}, CHECK_SCHEMA)["wrong"][:8]
+            verdict = ask(CHECK, {"evidence": row["evidence"], "text": story, "who": case["who"]}, CHECK_SCHEMA)
+            if verdict["who_is_name"]:
+                case["who"] = ""
+            # 본문에 실제로 있는 문장을 짚은 지적만 받아들입니다
+            quoted = [(plain(w["sentence"]).strip(" .\""), w["reason"]) for w in verdict["wrong"]]
+            problems = [f"{sentence}: {reason}" for sentence, reason in quoted if sentence and sentence in story][:8]
         if not problems:
             return {**row, **case}
         print(f"다시 씁니다({row['url']}): {' / '.join(problems)}")
+    notes.append(f"탈락({row['url'][:60]}): {problems[0][:120]}")
     return None
 
 
@@ -514,7 +523,7 @@ def main() -> None:
             REASON.write_text(plain(", ".join(f"{n} x{notes.count(n)}" for n in dict.fromkeys(notes))), encoding="utf-8")
     except (Stop, OSError, ValueError, KeyError) as exc:
         reason = str(exc) if isinstance(exc, Stop) else f"{type(exc).__name__}: {exc}"
-        REASON.write_text(plain(f"{reason} / " + ", ".join(dict.fromkeys(notes)))[:600], encoding="utf-8")
+        REASON.write_text(plain(f"{reason} / " + ", ".join(dict.fromkeys(notes)))[:2000], encoding="utf-8")
         sys.exit(f"::error::조사 실패: {reason}")
 
 
