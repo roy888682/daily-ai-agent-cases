@@ -40,7 +40,8 @@ AGENT = "Mozilla/5.0 (compatible; daily-research/1.0)"
 SKIP_SITES = """zapier.com openai.com about.fb.com sleekflow.io linkedin.com youtube.com bsky.app einpresswire.com bestcourses.sg imda.gov.sg
 computradetech.com.ph innovativehub.com.sg goru.sg voltade.com orkas.ai spreadsheettoapp.ai combinely.ai autonomee.ai missumai.com mystorage.vn
 blueprintnj.ai emanuelhc.ai deed.page createwith.com talvenorhq.com holidaybrands.com.au negodiuk.ai acvcap.com anthropic.com claude.com x.ai
-google.com microsoft.com github.com medium.com foratravel.com kokunari.com codefiworks.com totalcontrolconsulting.com digitaljournal.com""".split()
+google.com microsoft.com github.com medium.com foratravel.com kokunari.com codefiworks.com totalcontrolconsulting.com digitaljournal.com
+whobuilt.net""".split()
 MAX_AGE = 180                # 최근 6개월
 WANTED, FEWEST = 5, 3        # 목표 사례 수와 최소 사례 수
 TIME_LIMIT = 15 * 60         # 초. 넘으면 그때까지 완성한 사례로 보고서를 만듭니다
@@ -280,12 +281,12 @@ def find() -> list:
 
 # ---------------------------------------------------------------- 고르고 쓰기
 
-PICK = """너는 일반인에게 AI 에이전트 활용 사례를 소개하는 편집자다. candidates에서 오늘 소개할 글을 좋은 순서로 최대 16개 고른다.
-platform이 기사·블로그인 글과 그렇지 않은 글을 절반씩 고르고, 글마다 id와 field(활용 분야)를 적는다.
+PICK = """너는 일반인에게 AI 에이전트 활용 사례를 소개하는 편집자다. candidates에서 오늘 소개할 글을 좋은 순서로 8개 고르고,
+글마다 id와 field(활용 분야)를 적는다.
 
 고르는 기준
 - 개발자가 아닌 사람도 따라 할 만하고, 무엇을 시켰고 어떤 결과가 나왔는지 evidence에 있는 실제 사용 경험.
-- field가 겹치지 않게 섞는다. 같은 field는 전체에서 4개를 넘지 않고, 앞쪽 글일수록 서로 달라야 한다. platform이 Threads나 Reddit인 좋은 글이 있으면 앞쪽에 넣는다.
+- field가 겹치지 않게 섞는다. 같은 field는 2개를 넘지 않고, 앞쪽 글일수록 서로 달라야 한다. platform이 Threads나 Reddit인 좋은 글이 있으면 앞쪽에 넣는다.
 - 가게 주인, 직장인, 학부모, 학생, 은퇴한 사람처럼 평범한 사람의 이야기를 먼저 고른다. 한국 이야기가 있으면 앞쪽에 넣는다.
 - past(이미 소개한 사례)와 내용이 거의 같은 글은 뺀다.
 - 제외: 제품을 만든 사람의 홍보, AI 서비스를 파는 회사가 자기 고객을 자랑하는 글, 강의와 자료 판매 글, 결과가 없는 글, 개발자의 앱 제작과 코딩 이야기, 투자 수익 자랑,
@@ -317,7 +318,8 @@ WRITE = """너는 개발자가 아닌 한국 독자에게 AI 에이전트 활용
 
 지킬 것
 - evidence에 없는 사실, 숫자, 과정, 효과를 만들지 않는다. summary, how, use, effect의 숫자는 evidence에 적힌 그대로만 쓴다. 원화로 바꾸거나 계산하지 않는다.
-  숫자는 "2분", "3시간"처럼 아라비아 숫자로 쓴다. "이 분", "삼십 분"처럼 한글로 풀지 않는다. 20K는 20,000으로 쓴다.
+  숫자는 "2분", "3시간"처럼 아라비아 숫자로 쓴다. "이 분", "삼십 분", "오 개"처럼 한글로 풀지 않는다. 20K는 20,000으로 쓴다.
+- 사람 이름은 어디에도 쓰지 않는다. "식당 주인", "세 아이를 둔 직장인"처럼 직업이나 처지로 부른다.
 - 작성자의 경력이나 솜씨, 날씨, 기분, 이유를 짐작해서 덧붙이지 않는다.
 - 메뉴 이름, 요금제, 가격, 한국에서 쓸 수 있는지는 쓰지 않는다. 확인할 수 없기 때문이다.
 - 결제, 메일 발송, 삭제, 해지는 AI에게 맡기지 말고 직접 하라고 쓴다.
@@ -330,10 +332,10 @@ text에서 원문의 사건(작성자가 어떤 사람인지, 무엇을 했는�
 evidence와 다른 문장만 wrong에 적는다. 뜻이 통하지 않는 문장도 적는다. 맞는 문장은 적지 않는다.
 sentence에는 text의 문장을 한 글자도 바꾸지 않고 그대로 옮기고, reason에는 무엇이 틀렸는지 쓴다.
 응용 제안, 일반적인 주의 사항, 용어 풀이, "글에 나오지 않습니다"라는 말은 문제 삼지 않는다. 문제가 없으면 빈 목록을 돌려준다.
-who_is_name: who가 직업이나 처지가 아니라 사람 이름이면 true, 아니면 false."""
+names: text에 나온 사람 이름(한글로 옮긴 이름 포함). 회사, 제품, AI의 이름은 넣지 않는다. 없으면 빈 목록."""
 
 TEXT = {"type": "string"}
-CHECK_SCHEMA = {"type": "object", "required": ["wrong", "who_is_name"], "properties": {"who_is_name": {"type": "boolean"}, "wrong": {
+CHECK_SCHEMA = {"type": "object", "required": ["wrong", "names"], "properties": {"names": {"type": "array", "items": TEXT}, "wrong": {
     "type": "array", "items": {"type": "object", "properties": {"sentence": TEXT, "reason": TEXT}, "required": ["sentence", "reason"]}}}}
 FIELDS = ["가계", "육아", "학업", "가게 운영", "마케팅", "회계", "여행", "건강", "문서 업무", "쇼핑", "약속 예약", "기타"]
 PICK_SCHEMA = {"type": "object", "required": ["picks"], "properties": {"picks": {"type": "array", "items": {
@@ -345,7 +347,9 @@ WRITE_SCHEMA = {"type": "object", "properties": WRITE_FIELDS, "required": list(W
 
 WORDS = {"half": "30", "ten": "10", "eleven": "11", "twelve": "12", "fifteen": "15", "twenty": "20", "thirty": "30", "forty": "40",
          "fifty": "50", "sixty": "60", "hundred": "100", "thousand": "1000"}
-SPELLED = re.compile(r"(?<![가-힣])([이삼사오육칠팔구]?십[일이삼사오육칠팔구]? ?(분|달러|유로|퍼센트|개월)|[이삼사오육칠팔구] (분|개월)(?=[ 만에으])|[일이삼사오육칠팔구]?백 ?(달러|유로))")
+SPELLED = re.compile(r"(?<![가-힣])([이삼사오육칠팔구]?십 ?[일이삼사오육칠팔구]? ?(분|달러|유로|퍼센트|개|명|건|곳|시간)|[이삼사오육칠팔구] 분(?=[ 만에으])"
+                     r"|[이삼사오육칠팔구] ?개월|[삼사오육칠팔구] (개|건|명)(?![가-힣]{2})|[일이삼사오육칠팔구]?백 ?(달러|유로)"
+                     r"|백?(스물|서른|마흔|쉰|예순|일흔|여든|아흔)[가-힣]* ?(개|명|건|곳|분|시간))")
 UNDOABLE = re.compile(r"(매일|매주)[^.]*(확인|찾아|알려)|지켜봐|모니터링|(예약|결제|구매|발송|로그인)해|메일을? 보내 ?줘")  # 채팅창이 못 하는 요청
 
 
@@ -392,19 +396,25 @@ def write(row: dict) -> dict:
             print(f"없어진 글이라 뺍니다: {row['url']}")
             return None
         row["evidence"] = f"{row['intro']} {row['evidence']}"
-    for _ in range(3):
+    for turn in range(3):
         case = ask(WRITE, {"platform": row["platform"], "evidence": row["evidence"], "problems": problems}, WRITE_SCHEMA)
         case = {k: [plain(s) for s in v] if isinstance(v, list) else plain(v) for k, v in case.items()}
         case["steps"] = [re.sub(r"^\d+[.)] *", "", s) for s in case["steps"]]
+        if row["platform"] == ARTICLE:   # 기사의 주인공은 글쓴이가 아닐 수 있습니다
+            for old, new in (("작성자는", "주인공은"), ("작성자가", "주인공이"), ("작성자를", "주인공을"), ("작성자와", "주인공과"), ("작성자", "주인공")):
+                case.update({k: case[k].replace(old, new) for k in ("note", "summary", "how", "use")})
         problems = problems_in(case, row["evidence"])
         if not problems:
             story = " ".join(case[k] for k in ("who", "effect", "note", "summary", "how", "use"))
             verdict = ask(CHECK, {"evidence": row["evidence"], "text": story, "who": case["who"]}, CHECK_SCHEMA)
-            if verdict["who_is_name"]:
+            names = [n for n in verdict["names"] if len(n) > 1 and n in story and n not in case["tools"]]
+            if any(n in case["who"] for n in names):
                 case["who"] = ""
             # 본문에 실제로 있는 문장을 짚은 지적만 받아들입니다
             quoted = [(plain(w["sentence"]).strip(" .\""), w["reason"]) for w in verdict["wrong"]]
             problems = [f"{sentence}: {reason}" for sentence, reason in quoted if sentence and sentence in story][:8]
+            if turn < 2 and any(n in case[k] for n in names for k in ("note", "summary", "how", "use")):
+                problems.append(f"사람 이름을 썼다: {', '.join(names)}. 직업이나 처지로 바꿔 부른다")
         if not problems:
             return {**row, **case}
         print(f"다시 씁니다({row['url']}): {' / '.join(problems)}")
@@ -472,11 +482,15 @@ def research() -> None:
         past = [r["case"].split(". ", 1)[-1] for r in csv.DictReader(f)]
     if len(rows) < FEWEST:
         raise Stop(f"새 후보가 {len(rows)}건뿐입니다.")
-    listing = [{"id": n, "platform": r["platform"], "evidence": r["evidence"][:350 if r["platform"] == ARTICLE else 700]} for n, r in enumerate(rows)]
-    picks = ask(PICK, {"candidates": listing, "past": past[-120:]}, PICK_SCHEMA)["picks"]
-    fields = {p["id"]: p["field"] for p in picks if 0 <= p["id"] < len(rows)}
-    posts, articles = ([i for i in fields if (rows[i]["platform"] == ARTICLE) == kind] for kind in (False, True))
-    order = [i for i in chain(*zip_longest(posts, articles)) if i is not None]  # 소셜 글과 기사를 번갈아 씁니다
+    fields, groups = {}, []
+    for article in (False, True):   # 한쪽으로 쏠리지 않게 소셜 글과 기사를 따로 고릅니다
+        group = {n: r for n, r in enumerate(rows) if (r["platform"] == ARTICLE) == article}
+        listing = [{"id": n, "platform": r["platform"], "evidence": r["evidence"][:350 if article else 700]} for n, r in group.items()]
+        picks = ask(PICK, {"candidates": listing, "past": past[-120:]}, PICK_SCHEMA)["picks"] if group else []
+        chosen = {p["id"]: p["field"] for p in picks if p["id"] in group}
+        fields.update(chosen)
+        groups.append(list(chosen))
+    order = [i for i in chain(*zip_longest(*groups)) if i is not None]  # 번갈아 싣습니다
 
     cases, tried, done = [], set(), []
     for limit, n in [(limit, n) for limit in (2, WANTED) for n in order]:  # 같은 분야는 2건까지만 싣고, 모자라면 제한 없이 채웁니다
