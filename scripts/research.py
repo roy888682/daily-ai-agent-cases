@@ -34,6 +34,8 @@ OEMBED = {  # 각 서비스가 게시물을 다른 사이트에 넣을 때 쓰�
 }
 MAX_AGE = 180                # 최근 6개월
 WANTED, FEWEST = 6, 3        # 목표 사례 수와 최소 사례 수
+TIME_LIMIT = 15 * 60         # 초. 넘으면 그때까지 완성한 사례로 보고서를 만듭니다
+STARTED = time.monotonic()
 REASON = ROOT / "out" / "reason.txt"
 
 GEMINI = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
@@ -114,7 +116,7 @@ def call(model: str, body: dict) -> dict:
     request = urllib.request.Request(GEMINI.format(model), json.dumps(body).encode(),
                                      {"x-goog-api-key": os.environ["GEMINI_API_KEY"].strip(), "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=120) as res:
+        with urllib.request.urlopen(request, timeout=60) as res:
             return json.load(res)
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode(errors="replace")
@@ -149,6 +151,8 @@ def ask(prompt: str, data: dict, schema: dict) -> dict:
             print(f"다시 시도합니다: {model} {type(exc).__name__}")
             notes.append(f"{model} 오류 {getattr(exc, 'code', type(exc).__name__)}")
             resting[model] = time.monotonic() + 60
+            if sum(n.startswith(f"{model} 오류") for n in notes) >= 3 and len(WRITERS) > 1:
+                WRITERS.remove(model)  # 오늘 한도가 끝났거나 계속 느린 모델은 더 기다리지 않습니다
     raise Stop("Gemini가 계속 응답하지 않습니다(무료 한도 또는 서버 문제).")
 
 
@@ -184,6 +188,8 @@ def from_search() -> list:
         except (OSError, ValueError, KeyError, IndexError) as exc:
             print(f"검색 실패({site}, {topic}): {type(exc).__name__}")
             notes.append(f"검색 오류 {getattr(exc, 'code', type(exc).__name__)}")
+            if getattr(exc, "code", None) in (403, 404):
+                break  # 이 키로는 쓸 수 없는 모델입니다
             time.sleep(10)
             continue
         links = [post_url(real_url(c.get("web", {}).get("uri", ""))) for c in meta.get("groundingChunks", [])]
@@ -290,7 +296,8 @@ WRITE_SCHEMA = {"type": "object", "properties": WRITE_FIELDS, "required": list(W
 
 WORDS = {"half": "30", "ten": "10", "eleven": "11", "twelve": "12", "fifteen": "15", "twenty": "20", "thirty": "30", "forty": "40",
          "fifty": "50", "sixty": "60", "hundred": "100", "thousand": "1000"}
-SPELLED = re.compile(r"(?<![가-힣])([이삼사오육칠팔구]?십[일이삼사오육칠팔구]? ?(분|달러|퍼센트|개월)|[이삼사오육칠팔구] (분|개월)(?=[ 만에으]))")
+SPELLED = re.compile(r"(?<![가-힣])([이삼사오육칠팔구]?십[일이삼사오육칠팔구]? ?(분|달러|유로|퍼센트|개월)|[이삼사오육칠팔구] (분|개월)(?=[ 만에으])|[일이삼사오육칠팔구]?백 ?(달러|유로))")
+UNDOABLE = re.compile(r"(매일|매주)[^.]*(확인|찾아|알려)|지켜봐|모니터링|(예약|결제|구매|발송|로그인)해|메일을? 보내 ?줘")  # 채팅창이 못 하는 요청
 
 
 def numbers(text: str) -> set:
@@ -305,6 +312,12 @@ def problems_in(case: dict, evidence: str) -> list:
         problems.append(f"evidence에 없는 숫자를 썼다: {', '.join(extra)}")
     if SPELLED.search(told + " " + " ".join(case["steps"])):
         problems.append("숫자를 한글로 풀어 썼다. 2분처럼 아라비아 숫자로 쓴다")
+    if any(UNDOABLE.search(q) for s in case["steps"] for q in re.split("[\"“”]", s)[1::2]):  # 따옴표 안의 요청 문장만 봅니다
+        problems.append("steps의 요청 문장이 채팅창이 할 수 없는 일(계속 지켜보기, 예약, 결제, 발송)을 시킨다. 붙여 넣은 자료로 할 수 있는 일로 바꾼다")
+    if re.search(r"(?<!니)다\.", told):
+        problems.append("'~다.'로 끝나는 반말 문장이 있다. 모두 '~니다.'로 쓴다")
+    if case["who"] and not re.search(r"[가-힣]", case["who"]):
+        problems.append("who에 이름을 썼다. 직업이나 처지를 한국어로 쓰거나 비워 둔다")
     if not 3 <= len(case["steps"]) <= 5:
         problems.append("steps는 4~5개여야 한다")
     if sum('"' in s or "“" in s for s in case["steps"]) < 2:
@@ -393,9 +406,14 @@ def research() -> None:
 
     cases = []
     for n in dict.fromkeys(i for i in ids if 0 <= i < len(rows)):
-        if len(cases) == WANTED:
+        if len(cases) == WANTED or time.monotonic() - STARTED > TIME_LIMIT:
             break
-        case = write(rows[n])
+        try:
+            case = write(rows[n])
+        except Stop:
+            if len(cases) < FEWEST:
+                raise
+            break  # 이미 완성한 사례로 보고서를 만듭니다
         if case and case["name"] not in [c["name"] for c in cases]:
             cases.append(case)
             print(f"완성: [{case['platform']}] {case['name']}")
