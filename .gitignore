@@ -2,4 +2,3 @@ out/
 __pycache__/
 .venv/
 .env
-data/candidates.md

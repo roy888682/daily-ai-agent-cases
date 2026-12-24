@@ -1,7 +1,8 @@
-# 매일 오후 1시(KST)에 reports/latest.md 를 메일로 보냅니다.
+# 매일 새 사례를 조사해 reports/latest.md 를 바꾸고, 오후 1시(KST) 이후 메일로 보냅니다.
 #
-# GitHub 예약 실행은 몇 시간씩 늦게 시작되는 일이 잦습니다. 그래서 13시에 한 번만 예약하지 않고
-# 매시간 깨어나 확인한 뒤, 13시 이후 처음 도착한 실행이 하루 한 번만 발송합니다.
+# GitHub 예약 실행은 몇 시간씩 늦게 시작되는 일이 잦습니다. 그래서 매시간 깨어나 확인합니다.
+# - 조사: 오전 5시 이후 처음 도착한 실행이 합니다. 실패하면 다음 실행에서 한 번 더 합니다.
+# - 발송: 오후 1시 이후 처음 도착한 실행이 하루 한 번만 합니다. 조사를 못 했으면 조사부터 하고 보냅니다.
 name: Daily AI agent cases mail
 
 on:
@@ -9,6 +10,10 @@ on:
     - cron: '17 * * * *'
   workflow_dispatch:
     inputs:
+      research:
+        description: '새 사례를 지금 조사해 보고서 바꾸기'
+        type: boolean
+        default: false
       dry_run:
         description: '메일을 보내지 않고 점검만 하기'
         type: boolean
@@ -19,7 +24,7 @@ on:
         default: ''
 
 permissions:
-  contents: write   # data/last-run.txt (오늘 발송 여부) 커밋용
+  contents: write   # 보고서와 data/ 기록 커밋용
 
 concurrency:
   group: daily-mail
@@ -28,59 +33,122 @@ concurrency:
 jobs:
   mail:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 60
     env:
-      MAIL_FROM: ${{ secrets.MAIL_FROM }}
-      MAIL_TO: ${{ secrets.MAIL_TO }}
-      GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
       DRY_RUN: ${{ inputs.dry_run }}
       EXTRA_REPORT: ${{ inputs.report }}
+      PUSH_URL: https://github.com/${{ github.repository }}.git
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: main   # 늦게 시작된 실행도 최신 발송 기록을 보게 합니다
+          ref: main   # 늦게 시작된 실행도 최신 기록을 보게 합니다
+          persist-credentials: false   # 웹 글을 읽는 조사 단계에 저장소 쓰기 권한을 남기지 않습니다
 
-      - name: 지금 보낼 차례인지 확인
+      - name: 지금 할 일 확인
         id: gate
+        env:
+          HAS_MAIL: ${{ secrets.MAIL_FROM != '' && secrets.MAIL_TO != '' && secrets.GMAIL_APP_PASSWORD != '' }}
+          HAS_CLAUDE: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+          ASK_RESEARCH: ${{ inputs.research }}
         run: |
-          skip() { echo "$1"; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0; }
-
-          if [ "$DRY_RUN" != "true" ] && { [ -z "$MAIL_FROM" ] || [ -z "$MAIL_TO" ] || [ -z "$GMAIL_APP_PASSWORD" ]; }; then
-            echo "::warning::Secrets 3개(MAIL_FROM, MAIL_TO, GMAIL_APP_PASSWORD)를 등록하면 발송이 시작됩니다."
-            skip "Secrets 미등록"
-          fi
+          export TZ=Asia/Seoul
+          today=$(date +%F)
+          research=false
+          mail=false
 
           if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
-            today=$(TZ=Asia/Seoul date +%F)
-            [ "$(cat data/last-run.txt 2>/dev/null)" = "$today" ] && skip "오늘은 이미 처리했습니다"
-            wait=$(( $(TZ=Asia/Seoul date -d '13:00' +%s) - $(date +%s) ))
-            [ "$wait" -gt 600 ] && skip "아직 오후 1시 전입니다"
-            [ "$wait" -gt 0 ] && sleep "$wait"
+            if [ "$(cat data/last-run.txt 2>/dev/null)" = "$today" ]; then
+              echo "오늘은 이미 처리했습니다"
+            else
+              wait=$(( $(date -d '13:00' +%s) - $(date +%s) ))
+              [ "$wait" -le 600 ] && mail=true
+              tries=$(grep -c "^$today" data/research-log.txt 2>/dev/null || true)
+              if grep -q "^\*\*조사 기준:\*\* $(date +'%Y년 %-m월 %-d일')" reports/latest.md; then
+                echo "오늘 조사는 끝났습니다"
+              elif [ "$(date +%-H)" -ge 5 ] && [ "${tries:-0}" -lt 2 ]; then
+                research=true
+              fi
+            fi
+          else
+            mail=true
+            research=$ASK_RESEARCH
           fi
-          echo "go=true" >> "$GITHUB_OUTPUT"
+
+          if [ "$research" = "true" ] && [ "$HAS_CLAUDE" != "true" ]; then
+            echo "::warning::CLAUDE_CODE_OAUTH_TOKEN Secret을 등록하면 새 조사가 시작됩니다."
+            research=false
+          fi
+          if [ "$mail" = "true" ] && [ "$DRY_RUN" != "true" ] && [ "$HAS_MAIL" != "true" ]; then
+            echo "::warning::Secrets 3개(MAIL_FROM, MAIL_TO, GMAIL_APP_PASSWORD)를 등록하면 발송이 시작됩니다."
+            mail=false
+          fi
+          echo "조사: $research, 메일: $mail"
+          echo "research=$research" >> "$GITHUB_OUTPUT"
+          echo "mail=$mail" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-python@v7
-        if: steps.gate.outputs.go == 'true'
+        if: steps.gate.outputs.research == 'true' || steps.gate.outputs.mail == 'true'
         with:
           python-version: '3.13'
 
-      - name: 보고서 점검
-        if: steps.gate.outputs.go == 'true'
+      - name: 준비
+        if: steps.gate.outputs.research == 'true' || steps.gate.outputs.mail == 'true'
         run: |
           pip install -q -r requirements.txt
-          python scripts/send_report.py --dry-run "--report=$EXTRA_REPORT"
-
-      - name: 오늘 발송 기록 남기기 (중복 발송 방지)
-        if: steps.gate.outputs.go == 'true' && github.event_name == 'schedule'
-        run: |
-          mkdir -p data
-          TZ=Asia/Seoul date +%F > data/last-run.txt
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+      - name: 새 사례 조사
+        id: research
+        if: steps.gate.outputs.research == 'true'
+        continue-on-error: true   # 조사에 실패해도 지난 보고서로 메일은 나갑니다
+        timeout-minutes: 40
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          npm install -g --silent @anthropic-ai/claude-code
+          bash scripts/research.sh
+
+      - name: 조사 결과 저장
+        if: steps.gate.outputs.research == 'true'
+        env:
+          RESULT: ${{ steps.research.outcome }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export TZ=Asia/Seoul
+          if [ "$RESULT" != "success" ]; then
+            echo "::warning::새 조사를 마치지 못해 지난 보고서를 그대로 둡니다."
+            git checkout -- reports data/used-cases.csv
+          fi
+          echo "$(date +'%F %H:%M') $RESULT" >> data/research-log.txt
+          git add reports/latest.md data/used-cases.csv data/candidates.md data/research-log.txt
+          git commit -m "report: $(date +%F) ($RESULT)"
+          git -c credential.helper='!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' push "$PUSH_URL" HEAD:main
+
+      - name: 오후 1시까지 기다리기
+        if: steps.gate.outputs.mail == 'true' && github.event_name == 'schedule'
+        run: |
+          wait=$(( $(TZ=Asia/Seoul date -d '13:00' +%s) - $(date +%s) ))
+          if [ "$wait" -gt 0 ]; then sleep "$wait"; fi
+
+      - name: 보고서 점검
+        if: steps.gate.outputs.mail == 'true'
+        run: python scripts/send_report.py --dry-run "--report=$EXTRA_REPORT"
+
+      - name: 오늘 발송 기록 남기기 (중복 발송 방지)
+        if: steps.gate.outputs.mail == 'true' && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TZ=Asia/Seoul date +%F > data/last-run.txt
           git add data/last-run.txt
           git commit -m "run: $(cat data/last-run.txt)"
-          git push origin HEAD:main
+          git -c credential.helper='!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' push "$PUSH_URL" HEAD:main
 
       - name: 메일 발송
-        if: steps.gate.outputs.go == 'true' && env.DRY_RUN != 'true'
+        if: steps.gate.outputs.mail == 'true' && env.DRY_RUN != 'true'
+        env:
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
         run: python scripts/send_report.py "--report=$EXTRA_REPORT"
