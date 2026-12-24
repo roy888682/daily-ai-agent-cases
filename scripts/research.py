@@ -24,7 +24,6 @@ import urllib.request
 import urllib.robotparser
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
-from itertools import chain, zip_longest
 
 from record_cases import USED, post_id
 from send_report import KST, NO_CASE, PARTS, REPORT, ROOT, SECTIONS, SOCIAL, check_report, plain
@@ -350,7 +349,7 @@ WORDS = {"half": "30", "ten": "10", "eleven": "11", "twelve": "12", "fifteen": "
 SPELLED = re.compile(r"(?<![가-힣])([이삼사오육칠팔구]?십 ?[일이삼사오육칠팔구]? ?(분|달러|유로|퍼센트|개|명|건|곳|시간)|[이삼사오육칠팔구] 분(?=[ 만에으])"
                      r"|[이삼사오육칠팔구] ?개월|[삼사오육칠팔구] (개|건|명)(?![가-힣]{2})|[일이삼사오육칠팔구]?백 ?(달러|유로)"
                      r"|백?(스물|서른|마흔|쉰|예순|일흔|여든|아흔)[가-힣]* ?(개|명|건|곳|분|시간))")
-UNDOABLE = re.compile(r"(매일|매주)[^.]*(확인|찾아|알려)|지켜봐|모니터링|(예약|결제|구매|발송|로그인)해|메일을? 보내 ?줘")  # 채팅창이 못 하는 요청
+UNDOABLE = re.compile(r"(매일|매주)[^.]*(확인|찾아|알려)|지켜[보봐]|모니터링|(예약|결제|구매|발송|로그인)(해|[을를]? ?(진행|완료|잡아))|일정을? 잡아|메일을? 보내 ?줘")  # 채팅창이 못 하는 요청
 
 
 def numbers(text: str) -> set:
@@ -400,6 +399,8 @@ def write(row: dict) -> dict:
         case = ask(WRITE, {"platform": row["platform"], "evidence": row["evidence"], "problems": problems}, WRITE_SCHEMA)
         case = {k: [plain(s) for s in v] if isinstance(v, list) else plain(v) for k, v in case.items()}
         case["steps"] = [re.sub(r"^\d+[.)] *", "", s) for s in case["steps"]]
+        if re.search(r"evidence|않|없|아닙", case["note"]):   # "팔고 있지 않습니다" 같은 말은 싣지 않습니다
+            case["note"] = ""
         if row["platform"] == ARTICLE:   # 기사의 주인공은 글쓴이가 아닐 수 있습니다
             for old, new in (("작성자는", "주인공은"), ("작성자가", "주인공이"), ("작성자를", "주인공을"), ("작성자와", "주인공과"), ("작성자", "주인공")):
                 case.update({k: case[k].replace(old, new) for k in ("note", "summary", "how", "use")})
@@ -490,15 +491,23 @@ def research() -> None:
         chosen = {p["id"]: p["field"] for p in picks if p["id"] in group}
         fields.update(chosen)
         groups.append(list(chosen))
-    order = [i for i in chain(*zip_longest(*groups)) if i is not None]  # 번갈아 싣습니다
 
-    cases, tried, done = [], set(), []
-    for limit, n in [(limit, n) for limit in (2, WANTED) for n in order]:  # 같은 분야는 2건까지만 싣고, 모자라면 제한 없이 채웁니다
-        if len(cases) == WANTED or time.monotonic() - STARTED > TIME_LIMIT:
-            break
-        if n in tried or [fields[i] for i in done].count(fields[n]) >= limit:
+    def is_article(i: int) -> bool:
+        return rows[i]["platform"] == ARTICLE
+
+    cases, done, spare, limit = [], [], [], 2   # limit: 같은 분야는 2건까지만 싣습니다
+    while len(cases) < WANTED and time.monotonic() - STARTED < TIME_LIMIT:
+        queues = [g for g in groups if g]
+        if not queues:
+            if not spare:
+                break
+            groups, spare, limit = [spare], [], WANTED   # 모자라면 분야 제한 없이 채웁니다
             continue
-        tried.add(n)
+        # 소셜 글과 기사 가운데 지금까지 적게 실린 쪽에서 다음 글을 꺼냅니다
+        n = min(queues, key=lambda g: sum(is_article(i) == is_article(g[0]) for i in done)).pop(0)
+        if [fields[i] for i in done].count(fields[n]) >= limit:
+            spare.append(n)
+            continue
         try:
             case = write(rows[n])
         except Stop:
