@@ -22,20 +22,20 @@ FIELDS = ["date", "platform", "url", "case"]
 
 def post_id(url: str) -> str:
     """주소가 조금 달라도 같은 게시물이면 같은 값이 나오게 합니다."""
-    found = re.search(r"/(?:status|article|post|comments)/([\w-]+)", url)
-    return found.group(1) if found else url
+    found = re.match(r"https://(?:x|www\.threads|www\.reddit)\.com/.*?/(?:status|article|post|comments)/([\w-]+)", url)
+    return found.group(1) if found else url.split("?")[0].rstrip("/")
 
 
 def cited_posts(text: str) -> list:
-    """사례마다 (a) 항목에 적힌 Reddit·X·Threads 게시물 주소를 모읍니다."""
+    """사례마다 (a) 항목에 적힌 원문 주소를 모읍니다. 원문을 소개한 다른 글의 주소는 뺍니다."""
     today = report_date(text).isoformat()
     posts = []
     for name, body in split_by(split_by(text, "##")[SECTIONS[1]], "###").items():
-        source = body[:body.find(PARTS[1])]
+        source = re.sub(r"^- 확인한 .*$", "", body[:body.find(PARTS[1])], flags=re.M)
         for url in re.findall(r"<(https://[^>\s]+)>", source):
-            for platform, prefix in PLATFORM_URLS.items():
-                if url.startswith(prefix):
-                    posts.append({"date": today, "platform": platform, "url": url, "case": name})
+            platform = next(p for p, prefix in PLATFORM_URLS.items() if url.startswith(prefix))
+            if f"플랫폼: {platform}" in source:
+                posts.append({"date": today, "platform": platform, "url": url, "case": name})
     return posts
 
 
