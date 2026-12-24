@@ -8,6 +8,9 @@ name: Daily AI agent cases mail
 on:
   schedule:
     - cron: '17 * * * *'
+  push:   # data/run-now.txt 에 '조사' 또는 '발송'이라고 적어 올리면 바로 실행합니다
+    branches: [main]
+    paths: [data/run-now.txt]
   workflow_dispatch:
     inputs:
       research:
@@ -69,6 +72,9 @@ jobs:
                 research=true
               fi
             fi
+          elif [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            grep -q '조사' data/run-now.txt && research=true
+            grep -q '발송' data/run-now.txt && mail=true
           else
             mail=true
             research=$ASK_RESEARCH
@@ -134,7 +140,7 @@ jobs:
         run: python scripts/send_report.py --dry-run "--report=$EXTRA_REPORT"
 
       - name: 오늘 발송 기록 남기기 (중복 발송 방지)
-        if: steps.gate.outputs.mail == 'true' && github.event_name == 'schedule'
+        if: steps.gate.outputs.mail == 'true' && github.event_name != 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
