@@ -14,3 +14,4 @@
 2026-12-30 08:43 success 검색 오류 404 x1, gemini-3.8-flash x2, gemini-3.8-flash 오류 TimeoutError x2, gemini-3.5-flash-lite x10
 2026-12-31 06:28 success 검색 오류 404 x1, gemini-3.8-flash 오류 TimeoutError x1, gemini-3.5-flash-lite x12, gemini-3.8-flash 오류 503 x1
 2027-01-01 09:41 success 검색 오류 404 x1, gemini-3.8-flash x2, gemini-3.8-flash 오류 TimeoutError x1, gemini-3.5-flash-lite x10, gemini-3.8-flash 오류 503 x1
+2027-01-02 08:44 success 검색 오류 404 x1, gemini-3.8-flash x2, gemini-3.8-flash 오류 TimeoutError x2, gemini-3.5-flash-lite x9, gemini-3.5-flash-lite 오류 503 x1, gemini-3.1-flash-lite x8, gemini-3.8-flash 오류 503 x1, 탈락(https://x.com/ducksays/status/2114489030624571710): evidence에 없는 숫자를 썼다: 1500000 x1
